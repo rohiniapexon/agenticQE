@@ -1,0 +1,86 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg15
+    container_name: agentic-testing-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: agentic_testing
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: agentic-testing-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: ../../infra/docker/Dockerfile.api
+    container_name: agentic-testing-api
+    ports:
+      - "9000:9000"
+    environment:
+      - DATABASE_HOST=postgres
+      - DATABASE_PORT=5432
+      - DATABASE_NAME=agentic_testing
+      - DATABASE_USER=postgres
+      - DATABASE_PASSWORD=postgres
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./apps/api:/app
+      - ./config:/config
+    command: poetry run fastapi dev app/main.py --host 0.0.0.0 --port 9000
+
+  angular-ui:
+    build:
+      context: ./apps/angular-ui
+      dockerfile: ../../infra/docker/Dockerfile.angular
+    container_name: agentic-testing-angular-ui
+    ports:
+      - "4200:4200"
+    volumes:
+      - ./apps/angular-ui:/app
+      - /app/node_modules
+    command: npm start -- --host 0.0.0.0
+
+  dashboard:
+    build:
+      context: ./apps/dashboard
+      dockerfile: ../../infra/docker/Dockerfile.dashboard
+    container_name: agentic-testing-dashboard
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./apps/dashboard:/app
+      - /app/node_modules
+    command: npm run dev -- --host 0.0.0.0
+
+volumes:
+  postgres_data:
+  redis_data:
